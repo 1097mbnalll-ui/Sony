@@ -116,7 +116,10 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath build/Tarjuman.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            "${AUTH[@]}" archive | tail -n 40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive | tail -n 40
+          # Signing happens only at export, with Apple's cloud-managed
+          # distribution certificate (no new development certificates per run).
 
           sed "s/__TEAM_ID__/$TEAM_ID/" app/ExportOptions.plist > build/ExportOptions.plist
           xcodebuild -exportArchive -archivePath build/Tarjuman.xcarchive \
