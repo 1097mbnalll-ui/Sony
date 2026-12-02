@@ -1,0 +1,96 @@
+name: Android TV APK
+
+# Builds the Google TV / Android TV app (tv/, based on chiaki-ng's Android app)
+# and publishes the APK to the "tv-latest" release so it can be downloaded on
+# the TV with a fixed link.
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["tv/**", "third_party/**", ".github/workflows/tv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch chiaki-ng (needed submodules)
+        run: |
+          git submodule update --init --depth 1 third_party/chiaki-ng
+          git -C third_party/chiaki-ng submodule update --init --depth 1 \
+            third-party/nanopb third-party/jerasure third-party/gf-complete third-party/curl
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler
+          pip install protobuf grpcio-tools
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      # A stable signing key so new APKs install over old ones.
+      # Kept in the Actions cache (never in the repository).
+      - name: Restore signing key
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.tarjuman-key
+          key: tarjuman-tv-signing-v1
+      - name: Create signing key (first run only)
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.tarjuman-key
+          PW=$(openssl rand -hex 24)
+          echo "$PW" > ~/.tarjuman-key/pw
+          keytool -genkeypair -v -keystore ~/.tarjuman-key/tv.jks -alias tarjuman \
+            -keyalg RSA -keysize 4096 -validity 10000 -storepass "$PW" -keypass "$PW" \
+            -dname "CN=Tarjuman" > /dev/null
+      - name: Save signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.tarjuman-key
+          key: tarjuman-tv-signing-v1
+
+      - name: Build APK
+        working-directory: tv
+        run: |
+          export TRJM_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))
+          export TRJM_KEYSTORE=$HOME/.tarjuman-key/tv.jks
+          export TRJM_KEYSTORE_PW=$(cat ~/.tarjuman-key/pw)
+          export TRJM_KEY_PW=$TRJM_KEYSTORE_PW
+          export TRJM_KEY_ALIAS=tarjuman
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/*.apk ../out/tarjuman-tv.apk
+          ls -la ../out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarjuman-tv-apk
+          path: out/tarjuman-tv.apk
+
+      - name: Publish to tv-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tv-latest
+          name: "ترجمان للتلفزيون (آخر نسخة)"
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: out/tarjuman-tv.apk
+          body: |
+            نسخة تجريبية لتلفزيون Google TV / Android TV.
+            رابط التحميل الثابت:
+            https://github.com/${{ github.repository }}/releases/download/tv-latest/tarjuman-tv.apk
