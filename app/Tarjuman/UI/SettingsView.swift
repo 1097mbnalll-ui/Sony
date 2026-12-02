@@ -82,7 +82,18 @@ struct SettingsView: View {
 
                 Section("حساب PSN") {
                     if consoles.accountId != nil {
-                        Text("محفوظ")
+                        HStack {
+                            Text(consoles.accountIdBase64)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+                                .environment(\.layoutDirection, .leftToRight)
+                            Spacer()
+                            Button { UIPasteboard.general.string = consoles.accountIdBase64 } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                        }
+                        Text("هذا رقم حسابك (Account ID). تحتاجه لما تربط تطبيق ترجمان على التلفزيون.")
+                            .font(.footnote).foregroundStyle(Theme.secondaryText)
                         Button("حذف رقم الحساب", role: .destructive) { consoles.accountIdBase64 = "" }
                     } else {
                         Text("غير محفوظ").foregroundStyle(Theme.secondaryText)
